@@ -108,8 +108,8 @@ function db(): Database {
   const dir = join(getAgentDir(), "tau");
   const path = join(dir, "outbox.db");
   const cached = globalThis.__tauOutboxStore;
-  // A `bun --hot` reload keeps a connection the previous code migrated: reopen when the migration changed.
-  const schema = `${OUTBOX_SCHEMA}${OUTBOX_CHANGE_SCHEMA}${COLUMNS}${RECEIPT_PIN_SCHEMA}`;
+  // A `bun --hot` reload keeps the previous code's connection: reopen when the schema changed.
+  const schema = `${OUTBOX_SCHEMA}${OUTBOX_CHANGE_SCHEMA}${RECEIPT_PIN_SCHEMA}`;
   if (cached?.path === path && cached.schema === schema) return cached.db;
   mkdirSync(dir, { recursive: true });
   // Owner-only before SQLite opens it: it holds message texts. SQLite gives its -wal/-shm files the same mode.
@@ -132,20 +132,7 @@ function db(): Database {
     database.transaction(() => {
       database.exec(OUTBOX_SCHEMA);
       database.exec(RECEIPT_PIN_SCHEMA);
-      const columns = database.prepare("PRAGMA table_info(entries)").all() as { name: string }[];
-      for (const [name, type] of [["dispatch_pid", "INTEGER"], ["upload_receipts", "TEXT"], ["payload_bytes", "INTEGER NOT NULL DEFAULT 0"], ["previous_entry_ids", "TEXT"], ["source_session_id", "TEXT"], ["settlement", "TEXT"], ["replacement_id", "TEXT"], ["replacement_digest", "TEXT"], ["origin", "TEXT"]]) {
-        if (!columns.some((column) => column.name === name)) database.exec(`ALTER TABLE entries ADD COLUMN ${name} ${type}`);
-      }
-      database.exec("CREATE INDEX IF NOT EXISTS entries_source_session ON entries (source_session_id, state)");
-      const uploadColumns = database.prepare("PRAGMA table_info(completed_uploads)").all() as { name: string }[];
-      for (const name of ["proof", "scope"]) {
-        if (!uploadColumns.some((column) => column.name === name)) database.exec(`ALTER TABLE completed_uploads ADD COLUMN ${name} TEXT`);
-      }
-      database.exec("UPDATE entries SET source_session_id = session_id WHERE source_session_id IS NULL");
       database.exec(OUTBOX_CHANGE_SCHEMA);
-      for (const entry of database.prepare(`SELECT ${COLUMNS} FROM entries WHERE state != 'delivered' AND payload_bytes = 0`).all() as Row[]) {
-        database.prepare("UPDATE entries SET payload_bytes = ? WHERE id = ?").run(Buffer.byteLength(JSON.stringify(toEntry(entry))) + 8192, entry.id);
-      }
     }).immediate();
   } catch (error) {
     database.close(true);

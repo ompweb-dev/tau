@@ -60,34 +60,9 @@ export async function withArchiveRestoreLock<T>(
     db.exec("PRAGMA journal_mode = WAL");
     // FULL: a held row is the only record that a daemon may still publish, so a power loss must not forget it.
     db.exec("PRAGMA synchronous = FULL");
-    // Claims live in `restore_claims` (a lease, not a PID: a dead holder's claim lapses even when its PID is reused; a held
-    // row, `host_id` set, never lapses by time). `restore_leases`, the earlier builds' table, becomes a read-only view of it:
-    // such a build still reads, but every claim, release or reclaim it attempts fails, so it can neither lapse a held row by
-    // its clock nor claim past one. Its live claims move across with the rename. The steps are idempotent and gated by
-    // `user_version`, so only the first open after an upgrade writes (a build that made `restore_claims` without `instance`
-    // gains it in place, its held rows kept with no instance, which nothing can confirm stopped).
-    const SCHEMA_VERSION = 2;
-    // SQLite rows are untyped; each is read through a named shape.
-    const schemaVersion = () => {
-      const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
-      return row.user_version;
-    };
-    if (schemaVersion() < SCHEMA_VERSION) {
-      db.transaction(() => {
-        // Re-checked under the write lock: another process may have migrated since.
-        if (schemaVersion() >= SCHEMA_VERSION) return;
-        const kind = (name: string) => {
-          const row = db.prepare("SELECT type FROM sqlite_master WHERE name = ?").get(name) as { type: string } | null;
-          return row === null ? null : row.type;
-        };
-        if (kind("restore_leases") === "table") db.exec("ALTER TABLE restore_leases RENAME TO restore_claims");
-        db.exec("CREATE TABLE IF NOT EXISTS restore_claims (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, renewed_at INTEGER NOT NULL, host_id TEXT, instance TEXT)");
-        const columns = (db.prepare("PRAGMA table_info(restore_claims)").all() as { name: string }[]).map((column) => column.name);
-        for (const column of ["host_id", "instance"]) if (!columns.includes(column)) db.exec(`ALTER TABLE restore_claims ADD COLUMN ${column} TEXT`);
-        if (kind("restore_leases") === null) db.exec("CREATE VIEW restore_leases AS SELECT session_id, owner, renewed_at FROM restore_claims");
-        db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-      }).immediate();
-    }
+    // Claims live in `restore_claims`: a lease, not a PID, so a dead holder's claim lapses even when its PID is reused; a held
+    // row (`host_id` set) never lapses by time.
+    db.exec("CREATE TABLE IF NOT EXISTS restore_claims (session_id TEXT PRIMARY KEY, owner TEXT NOT NULL, renewed_at INTEGER NOT NULL, host_id TEXT, instance TEXT)");
     const take = () => db.transaction(() => {
       const now = Date.now();
       // A lease dated ahead (the writer's clock was fast) lapses too, or it would never expire.

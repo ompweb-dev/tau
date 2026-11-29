@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, rmSync } from "fs";
+import { chmodSync, closeSync, mkdirSync, openSync } from "fs";
 import { join } from "path";
 import { Database } from "bun:sqlite";
 import type { PushSubscription } from "web-push";
@@ -85,34 +85,6 @@ const parseJson = (text: unknown): unknown => {
   }
 };
 
-/** Imports the pre-SQLite notifications.json once, into an empty store. Runs inside the schema transaction. */
-function importLegacy(db: Database, file: string): boolean {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return false;
-  }
-  const parsed = parseJson(text);
-  if (!isRecord(parsed)) {
-    console.warn(`[notifications] ignoring unreadable ${file}`);
-    return false;
-  }
-  const empty = !db.prepare("SELECT 1 FROM vapid").get() && !db.prepare("SELECT 1 FROM devices").get();
-  if (!empty) return false;
-  const { vapid } = parsed;
-  if (isRecord(vapid) && typeof vapid.publicKey === "string" && typeof vapid.privateKey === "string") {
-    db.prepare("INSERT INTO vapid (id, public_key, private_key) VALUES (1, ?, ?)").run(vapid.publicKey, vapid.privateKey);
-  }
-  const insert = db.prepare("INSERT OR IGNORE INTO devices (device_id, prefs, subscription, updated_at) VALUES (?, ?, ?, ?)");
-  for (const device of Array.isArray(parsed.devices) ? parsed.devices : []) {
-    if (!isRecord(device) || !isValidNotificationId(device.deviceId)) continue;
-    const subscription = parsePushSubscription(device.subscription);
-    insert.run(device.deviceId, JSON.stringify(parseNotificationPrefs(device.prefs)), subscription ? JSON.stringify(subscription) : null, Number(device.updatedAt) || 0);
-  }
-  return true;
-}
-
 /** The store for the current agent directory; reopened when PI_CODING_AGENT_DIR changes. */
 function db(): Database {
   const dir = join(getAgentDir(), "tau");
@@ -152,18 +124,11 @@ function open(dir: string, path: string): Database {
     }
     // NORMAL is the documented safe pairing with WAL: no corruption, only the last commits can be lost on power failure.
     database.exec("PRAGMA synchronous = NORMAL");
-    const legacy = join(dir, "notifications.json");
-    const imported = transaction(database, () => {
+    transaction(database, () => {
       database.exec(SCHEMA);
       // A host-keyed build (reverted) wrote `<host>/<id>:<type>` ids, which nothing replaces or retracts.
       database.exec("DELETE FROM history WHERE id GLOB '*/*'");
-      return importLegacy(database, legacy);
     });
-    if (imported) {
-      // Make the import durable before its source goes: losing the VAPID keys breaks every push subscription.
-      database.exec("PRAGMA wal_checkpoint(FULL)");
-      rmSync(legacy, { force: true });
-    }
     return database;
   } catch (error) {
     database.close(true);

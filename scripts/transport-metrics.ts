@@ -25,13 +25,11 @@ type Sample = Record<string, unknown>;
 // The report's section order, fixed so two runs over different data line up.
 const SECTION_ORDER = [
   "action totalMs", "action transportMs", "action upMs", "abort behind upload", "event ms", "reconnect ms", "reconnect fromDropMs",
-  "reconnect resumed", "isolation event ms", "isolation action ms", "sockets", "clock offsetRtt",
-  "hang", "resend", "deduped", "outcome", "link small ackMs", "link bytesAhead", "link dropped", "client",
+  "isolation event ms", "isolation action ms", "sockets", "clock offsetRtt",
+  "hang", "outcome", "link small ackMs", "link bytesAhead", "link dropped", "client",
 ];
 // Mirrors lib/event-stream-worker.ts: the downlink logs frames from this size, and the uplink counts as blocking from it.
 const LARGE_FRAME_BYTES = 64 * 1024;
-/** Printed under a report with link rows: what a `down` ackMs can include. */
-export const LINK_ACK_NOTE = "note: link down ackMs is a round trip; a v5 host acks within about 16 ms, a v4 host only with its next uplink frame (output, a result, or its pong within 15 s), so there a line that makes no output can wait up to 15 s.";
 
 type Group = { section: string; transport: string; key: string; count: number; values: number[]; batches: number[] };
 
@@ -162,8 +160,6 @@ export function summarize(samples: Sample[], options: SummaryOptions): SummaryRo
       // transportMs, not totalMs: the server's time differs by command type, not by what the pipe was carrying.
       if (isolated) addValue("isolation action ms", transport, isolated, transportMs);
       add("outcome", transport, asString(s.outcome) ?? "unknown");
-      if ((asNumber(s.attempts) ?? 1) > 1) add("resend", transport, "attempts>1");
-      if (s.deduped === true) add("deduped", transport, "deduped");
     } else if (s.metric === "event") {
       const eventMs = eventMsOf(s);
       addValue("event ms", transport, `${asString(s.conn)} ${asString(s.channel)}`, eventMs);
@@ -172,8 +168,6 @@ export function summarize(samples: Sample[], options: SummaryOptions): SummaryRo
       const key = reconnectFamily(s);
       addValue("reconnect ms", transport, key, diff(s.firstFrameAt, s.startAt), asNumber(s.batch));
       addValue("reconnect fromDropMs", transport, key, diff(s.firstFrameAt, s.dropAt));
-      // The browser link resumed (nothing re-subscribed) or resynced (every stream again, with fresh snapshots).
-      if (typeof s.resumed === "boolean") add("reconnect resumed", transport, s.resumed ? "yes" : "no");
     } else if (s.metric === "hang") {
       add("hang", transport, "total");
       if (typeof s.req === "string" && answered.has(reqKey(s))) add("hang", transport, "answered later");
@@ -250,7 +244,6 @@ if (import.meta.main) {
       session: values.session,
     });
     console.log(rows.length ? formatReport(rows) : "No samples in range.");
-    if (rows.some((row) => row.section.startsWith("link "))) console.log(LINK_ACK_NOTE);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
