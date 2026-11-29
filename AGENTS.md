@@ -94,9 +94,8 @@ pi speaks JSON lines on stdin/stdout: commands answered by `{type:"response", id
 
 - `paths.ts`: pi's directory rules. Agent dir `~/.pi/agent` (`PI_CODING_AGENT_DIR` overrides it); sessions `<agent dir>/sessions/--<cwd with / \ : as ->--/` (`getSessionDirNameForCwd`); archive
   `<agent dir>/../archive/sessions`; `settings.json`, `models.json`; `getTauDataDir()` (`<agent dir>/tau`); `sessionLocalRoot`
-  (a session's local directory, where uploads land: `<session file without .jsonl>/local`, on Windows built from the
-  linked-through directory; Windows long paths `<agent dir>/tau-local/<id>`, outside the `tau/` tree that file reads
-  refuse; deleting the session removes it).
+  (a session's local directory, where uploads land: `<session file without .jsonl>/local`, Windows long paths
+  `<agent dir>/tau-local/<id>`, outside the `tau/` tree that file reads refuse; deleting the session removes it).
 - `pi-cli.ts`: `resolvePiBin`, `getPiVersion` (cached by binary fingerprint), `wrapWindowsScript` (`.cmd`/`.bat` via
   `cmd.exe /c`), `PI_NOT_FOUND`.
 - `rpc-process.ts` / `rpc-transport.ts`: `RpcProcess` (see above) over an `RpcTransport` byte pipe

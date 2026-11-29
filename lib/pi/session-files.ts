@@ -1118,6 +1118,14 @@ export function archiveSessionFileWithArtifacts(filePath: string, roots: Session
   }
 }
 
+function realpathOrSelf(file: string): string {
+  try {
+    return fsRuntime.realpathSync.native(file);
+  } catch {
+    return file;
+  }
+}
+
 /** A real directory, not a link to one: a linked fallback parent would lead the delete out of the agent directory. */
 function isRealDirectory(dir: string): boolean {
   try {
@@ -1133,11 +1141,12 @@ function isRealDirectory(dir: string): boolean {
  * and, given its id, a local root kept elsewhere (Windows' short fallback).
  */
 export function deleteSessionFileWithArtifacts(filePath: string, sessionId?: string): void {
+  // Only a well-formed id names a fallback root: `..` would name the agent directory itself. The root is chosen from the
+  // linked-through path, as an upload attach chooses it, and before the file is gone.
+  const local = sessionId && isValidSessionId(sessionId) ? sessionLocalRoot(realpathOrSelf(filePath), sessionId) : null;
   unlinkSync(filePath);
   if (!filePath.endsWith(".jsonl")) return;
   const artifactsDir = filePath.slice(0, -".jsonl".length);
-  // Only a well-formed id names a fallback root: `..` would name the agent directory itself.
-  const local = sessionId && isValidSessionId(sessionId) ? sessionLocalRoot(filePath, sessionId) : null;
   const elsewhere = local !== null && local !== path.resolve(artifactsDir, "local") && isRealDirectory(path.dirname(local));
   for (const dir of elsewhere ? [artifactsDir, local] : [artifactsDir]) {
     try {
