@@ -1,18 +1,16 @@
 // Composer file uploads, the daemon's side (docs/specs/2026-11-02-file-uploads-design.md, U3 and U5): an upload is
 // staged as `<agent dir>/tau/uploads/<id>.part` plus `<id>.json`, written in order at the part's length, and on
 // attach hard-linked (or copied) into the session's `local/uploads/`.
-import { createHash, randomUUID } from "node:crypto";
-import { constants as fsConstants, createReadStream, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { constants as fsConstants, createReadStream } from "node:fs";
 import { appendFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { getAgentDir, sessionLocalRoot } from "../pi/paths";
 import { inspectUploadTargets, parseUploadConflictStrategy, validateUploadFileNames, type UploadConflictStrategy } from "../file-upload";
 import type { WorkspaceOwner, WorkspaceUploadResult } from "../workspace-types";
 import { authorizeWritableDirectory } from "./workspace-roots";
-import { sessionPathKey } from "../paths";
 import { isValidSessionId } from "../session-file-references-core";
 import { isRecord } from "../type-guards";
 import { MAX_UPLOAD_BYTES, UPLOAD_ID_RE } from "../upload-limits";
@@ -21,13 +19,6 @@ import { HostOpError, LINK_LIMITS } from "./link-protocol";
 /** Uploads land in this subdirectory of the session's local root (`sessionLocalRoot`). */
 export const UPLOADS_LOCAL_DIR = "uploads";
 
-/** Separate daemons' files inside the shared Windows temp root, including copied session UUIDs. */
-export function uploadOwnerNamespace(agentDir = getAgentDir()): string {
-  let canonical: string;
-  try { canonical = realpathSync.native(agentDir); }
-  catch { canonical = resolve(agentDir); }
-  return createHash("sha256").update(sessionPathKey(canonical)).digest("hex").slice(0, 32);
-}
 // Leaves room for ` (n)` under the usual 255-byte file name limit.
 const MAX_NAME_BYTES = 200;
 const MAX_EXT_BYTES = 20;
@@ -39,9 +30,8 @@ export const UPLOAD_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 let nameSteps: Promise<unknown> = Promise.resolve();
 /** Retention deletes by a file's stat: an attach must not put a new file at that name between the stat and the
  * unlink. Every such step (the sweep's per-file stat-and-unlink, an attach's link or exclusive create) runs alone here.
- * Files-panel publication does not take it: session upload folders live under the agent directory, which it refuses.
- * shortcut: Windows' `<tmp>/tau-local` fallback is reachable only if a workspace root contains the temp directory;
- * lock and stamp publication again if that case matters. */
+ * Files-panel publication does not take it: session upload folders, Windows' fallback included, live under the agent
+ * directory, which it refuses. */
 export function withUploadNameLock<T>(step: () => Promise<T>): Promise<T> {
   const run = nameSteps.then(step, step);
   nameSteps = run.catch(() => {});
@@ -145,7 +135,6 @@ export class StagedUploads {
   private readonly open = new Map<string, OpenUpload>();
   /** Start, attach and abort for one id run in arrival order; other ids remain independent. */
   private readonly controls = new Map<string, Promise<void>>();
-  private readonly agentDir = getAgentDir();
 
   constructor(
     private readonly send: (ack: UploadAck) => void,
@@ -486,9 +475,7 @@ export class StagedUploads {
     if (!meta || size === null) throw new HostOpError(404, "upload_missing", "The upload is gone: attach the file again");
     if (this.open.has(id) || size !== meta.size) throw new HostOpError(409, "upload_incomplete", "The upload has not finished");
     const local = sessionLocalRoot(sessionFile, sessionId);
-    const relativeDir = local === join(tmpdir(), "tau-local", sessionId)
-      ? `${UPLOADS_LOCAL_DIR}/${uploadOwnerNamespace(this.agentDir)}` : UPLOADS_LOCAL_DIR;
-    const dir = join(local, relativeDir);
+    const dir = join(local, UPLOADS_LOCAL_DIR);
     await mkdir(dir, { recursive: true });
     const name = sanitizeUploadName(meta.name);
     const ext = extname(name);

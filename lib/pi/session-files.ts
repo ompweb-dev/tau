@@ -24,6 +24,7 @@ import * as fsRuntime from "fs";
 import * as path from "path";
 import { StringDecoder } from "string_decoder";
 import { gunzipSync, gzipSync } from "zlib";
+import { isValidSessionId } from "../session-file-references-core";
 import { isRecord } from "../type-guards";
 
 // Keep user-session directory traversal out of Next's static NFT globbing.
@@ -35,7 +36,7 @@ import type {
   SessionHeader,
   SessionTreeNode,
 } from "../types";
-import { getArchivedSessionsDir, getSessionsDir } from "./paths";
+import { getArchivedSessionsDir, getSessionsDir, sessionLocalRoot } from "./paths";
 import { sessionPathKey } from "../paths";
 
 /**
@@ -1117,18 +1118,42 @@ export function archiveSessionFileWithArtifacts(filePath: string, roots: Session
   }
 }
 
+function realpathOrSelf(file: string): string {
+  try {
+    return fsRuntime.realpathSync.native(file);
+  } catch {
+    return file;
+  }
+}
+
+/** A real directory, not a link to one: a linked fallback parent would lead the delete out of the agent directory. */
+function isRealDirectory(dir: string): boolean {
+  try {
+    return lstatSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Delete a session file and its per-session artifacts directory (the sibling
- * directory named after the file minus ".jsonl", holding subagent transcripts).
+ * directory named after the file minus ".jsonl", holding subagent transcripts),
+ * and, given its id, a local root kept elsewhere (Windows' short fallback).
  */
-export function deleteSessionFileWithArtifacts(filePath: string): void {
+export function deleteSessionFileWithArtifacts(filePath: string, sessionId?: string): void {
+  // Only a well-formed id names a fallback root: `..` would name the agent directory itself. The root is chosen from the
+  // linked-through path, as an upload attach chooses it, and before the file is gone.
+  const local = sessionId && isValidSessionId(sessionId) ? sessionLocalRoot(realpathOrSelf(filePath), sessionId) : null;
   unlinkSync(filePath);
   if (!filePath.endsWith(".jsonl")) return;
   const artifactsDir = filePath.slice(0, -".jsonl".length);
-  try {
-    rmSync(artifactsDir, { recursive: true, force: true });
-  } catch {
-    // The session file itself is already gone; artifact cleanup is best-effort.
+  const elsewhere = local !== null && local !== path.resolve(artifactsDir, "local") && isRealDirectory(path.dirname(local));
+  for (const dir of elsewhere ? [artifactsDir, local] : [artifactsDir]) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // The session file itself is already gone; artifact cleanup is best-effort.
+    }
   }
 }
 

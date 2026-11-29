@@ -3,30 +3,26 @@
 // and deletes files older than that from every session's `local/uploads/`, at start and every 24 h.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, readdir, unlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { getAgentDir, getArchivedSessionsDir, getSessionsDir } from "../pi/paths";
 import { isRecord } from "../type-guards";
 import { isUploadRetentionDays } from "../upload-limits";
 import { HostOpError } from "./link-protocol";
-import { UPLOADS_LOCAL_DIR, uploadOwnerNamespace, withUploadNameLock } from "./uploads";
+import { UPLOADS_LOCAL_DIR, withUploadNameLock } from "./uploads";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Where sent uploads live: `<sessions>/<project>/<session>/local/uploads/*`, the same under the archive (a session's
- * artifacts directory moves there whole), and this daemon's namespace within the Windows fallback uploads directory.
- * `tmp` is null where that fallback never applies. */
+ * artifacts directory moves there whole), and `<fallback>/<session id>/uploads/*`, Windows' short local roots
+ * (`sessionLocalRoot`), which stay put when their session is archived. */
 export interface RetentionRoots {
   sessions: string;
   archive: string;
-  tmp: { dir: string; namespace: string } | null;
+  fallback: string;
 }
 
 function defaultRoots(): RetentionRoots {
-  return {
-    sessions: getSessionsDir(), archive: getArchivedSessionsDir(),
-    tmp: process.platform === "win32" ? { dir: join(tmpdir(), "tau-local"), namespace: uploadOwnerNamespace() } : null,
-  };
+  return { sessions: getSessionsDir(), archive: getArchivedSessionsDir(), fallback: join(getAgentDir(), "tau-local") };
 }
 
 /** The directories (never symlinks) directly in `dir`; empty when it cannot be read. */
@@ -99,11 +95,8 @@ export async function sweepSentUploads(days: number | (() => number | null), now
       }
     }
   }
-  if (roots.tmp && await isRealDir(roots.tmp.dir)) {
-    for (const session of await subdirs(roots.tmp.dir)) {
-      const uploads = join(session, UPLOADS_LOCAL_DIR);
-      if (await isRealDir(uploads)) folders.push(join(uploads, roots.tmp.namespace));
-    }
+  if (await isRealDir(roots.fallback)) {
+    for (const session of await subdirs(roots.fallback)) folders.push(join(session, UPLOADS_LOCAL_DIR));
   }
   for (const folder of folders) {
     if (await isRealDir(folder) && !(await sweepDir(folder, cutoff))) return;
