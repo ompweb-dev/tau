@@ -190,7 +190,7 @@ export class RpcProcess {
   private heldOverflow: Error | null = null;
   /** Ids of the requests `replay` delivered (see `release`). */
   private readonly replayedRequests = new Set<string>();
-  /** Extension UI request ids bridged from `tau-extension.ts` (`__tau_host_tool__` / `__tau_ask__`). */
+  /** Extension UI request ids bridged from `tau-extension.ts` (`__tau_ask__`; the daemon bridges `__tau_host_tool__`). */
   private readonly extensionBridgeIds = new Set<string>();
   /** Standard pi extension dialog methods awaiting `ui_response` -> `extension_ui_response`. */
   private readonly extensionDialogMethods = new Map<string, string>();
@@ -384,17 +384,6 @@ export class RpcProcess {
   private translateExtensionUiRequest(req: Record<string, unknown>): RpcFrame | null {
     const id = typeof req.id === "string" ? req.id : String(req.id ?? "");
     const method = String(req.method);
-    if (method === "input" && req.title === "__tau_host_tool__" && typeof req.placeholder === "string") {
-      try {
-        const payload = JSON.parse(req.placeholder) as { toolName?: string; args?: unknown };
-        if (id && typeof payload.toolName === "string") {
-          this.extensionBridgeIds.add(id);
-          return { type: "host_tool_call", id, toolName: payload.toolName, arguments: payload.args ?? {} };
-        }
-      } catch {
-        // Fall through to standard input dialog if malformed.
-      }
-    }
     if (method === "input" && req.title === "__tau_ask__" && typeof req.placeholder === "string") {
       try {
         const payload = JSON.parse(req.placeholder) as Record<string, unknown>;
@@ -548,14 +537,6 @@ export class RpcProcess {
   sendFrame(frame: { type: string; [key: string]: unknown }): void {
     if (this.exited) return;
     const id = frame.id !== undefined && frame.id !== null ? String(frame.id) : "";
-    if (frame.type === "host_tool_result" && id && this.extensionBridgeIds.delete(id)) {
-      const value = JSON.stringify({
-        ...(isRecord(frame.result) ? frame.result : { content: [{ type: "text", text: String(frame.result ?? "") }] }),
-        ...(frame.isError !== undefined ? { isError: Boolean(frame.isError) } : {}),
-      });
-      this.writeFrame({ type: "extension_ui_response", id, value }, () => {});
-      return;
-    }
     if (frame.type === "ui_response" && id) {
       if (this.extensionBridgeIds.delete(id)) {
         if (frame.value === undefined) {

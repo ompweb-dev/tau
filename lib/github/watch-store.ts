@@ -135,17 +135,6 @@ function open(dir: string, path: string): Database {
       if (hostKeyed) console.warn("[tau] GitHub watch store from a host-keyed build: its watches are dropped and must be set again");
       if (hostKeyed) database.exec("DROP TABLE IF EXISTS watches; DROP TABLE IF EXISTS pending; DROP TABLE IF EXISTS watch_intents; DROP TABLE IF EXISTS read_grants;");
       database.exec(SCHEMA);
-      const columns = database.prepare<{ name: string }, []>("PRAGMA table_info(watches)").all();
-      if (!columns.some(({ name }) => name === "registration_id")) database.exec("ALTER TABLE watches ADD COLUMN registration_id TEXT NOT NULL DEFAULT ''");
-      const unregistered = database.prepare<{ session_id: string; item_key: string }, []>("SELECT session_id, item_key FROM watches WHERE registration_id = ''").all();
-      const assign = database.prepare("UPDATE watches SET registration_id = ? WHERE session_id = ? AND item_key = ? AND registration_id = ''");
-      for (const watch of unregistered) assign.run(randomUUID(), watch.session_id, watch.item_key);
-      const pendingColumns = database.prepare<{ name: string }, []>("PRAGMA table_info(pending)").all();
-      if (!pendingColumns.some(({ name }) => name === "batches_json")) database.exec("ALTER TABLE pending ADD COLUMN batches_json TEXT NOT NULL DEFAULT '[]'");
-      if (!pendingColumns.some(({ name }) => name === "batch_index")) database.exec("ALTER TABLE pending ADD COLUMN batch_index INTEGER NOT NULL DEFAULT 0");
-      const legacyPending = database.prepare<{ session_id: string; item_key: string; entry_id: string; message: string }, []>("SELECT session_id, item_key, entry_id, message FROM pending WHERE batches_json = '[]'").all();
-      const backfill = database.prepare("UPDATE pending SET batches_json = ? WHERE session_id = ? AND item_key = ? AND batches_json = '[]'");
-      for (const pending of legacyPending) backfill.run(JSON.stringify([{ entryId: pending.entry_id, message: pending.message }]), pending.session_id, pending.item_key);
     });
     return database;
   } catch (error) {
@@ -362,11 +351,7 @@ export function getPending(sessionId: string, itemKey: string, registrationId?: 
 /** One SQLite snapshot of every current pending batch that has not yet been acknowledged. */
 export function pendingBatchEntryIds(): Set<string> {
   const rows = db().prepare<{ entry_id: string }, []>(
-    `SELECT p.entry_id AS entry_id
-       FROM watches w JOIN pending p USING (session_id, item_key)
-      WHERE p.batches_json = '[]'
-     UNION ALL
-     SELECT json_extract(batch.value, '$.entryId') AS entry_id
+    `SELECT json_extract(batch.value, '$.entryId') AS entry_id
        FROM watches w JOIN pending p USING (session_id, item_key)
        JOIN json_each(p.batches_json) AS batch
       WHERE CAST(batch.key AS INTEGER) >= p.batch_index`,

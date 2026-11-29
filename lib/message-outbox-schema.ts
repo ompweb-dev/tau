@@ -24,10 +24,10 @@ CREATE TABLE IF NOT EXISTS entries (
   origin TEXT
 );
 CREATE INDEX IF NOT EXISTS entries_session ON entries (session_id, state);
-CREATE TABLE IF NOT EXISTS completed_uploads (id TEXT PRIMARY KEY, owner TEXT NOT NULL, receipt TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS entries_source_session ON entries (source_session_id, state);
+CREATE TABLE IF NOT EXISTS completed_uploads (id TEXT PRIMARY KEY, owner TEXT NOT NULL, receipt TEXT NOT NULL, at INTEGER NOT NULL, proof TEXT, scope TEXT);
 `;
 
-// Install after legacy columns are migrated. Triggers also cover writes from older peer binaries.
 export const OUTBOX_CHANGE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS entry_aliases (
   entry_id TEXT NOT NULL,

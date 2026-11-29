@@ -228,7 +228,7 @@ export async function prepareUpgradePlan(attemptId: string, targetVersion: strin
   const plan = buildUpgradePlan({ id: attemptId, fromVersion, targetVersion, compatibility: candidate.compatibility, inventory, sharedLocal, localMissing });
   await Promise.all(plan.hosts.filter((host) => host.needsUpgrade && host.recovery !== "shared-local" && !(host.id === "local" && localMissing) && !host.blockedReason).map(async (host) => {
     try {
-      const status = await getHostSoftwareUpdates(host.id, true, plan.compatibility, candidate.pin, true);
+      const status = await getHostSoftwareUpdates(host.id, true, plan.compatibility, candidate.pin);
       if (status.tau.installMethod !== "binary") needsNpm = true;
       if (status.tau.installMethod !== "binary" && !candidate.pin.npm) {
         host.blockedReason = "The official npm release required by this host could not be pinned";

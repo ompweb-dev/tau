@@ -1559,9 +1559,6 @@ function softwareUpdate(value: unknown): value is HostSoftwareUpdate & Record<st
   return isRecord(value) && nullableString(value.currentVersion) && nullableString(value.availableVersion)
     && typeof value.updateAvailable === "boolean" && typeof value.canUpdate === "boolean"
     && (value.canForceUpdate === undefined || typeof value.canForceUpdate === "boolean")
-    && (value.supportsReleasePin === undefined || typeof value.supportsReleasePin === "boolean")
-    && (value.supportsTwoPhaseUpdate === undefined || typeof value.supportsTwoPhaseUpdate === "boolean")
-    && (value.forceMethod === undefined || value.forceMethod === "native")
     && nullableString(value.blockedReason) && typeof value.updateCommand === "string";
 }
 
@@ -1608,7 +1605,7 @@ export async function getHostUpgradeInventory(): Promise<HostUpgradeInventory[]>
 }
 
 /** Every machine, including this one, checks on its daemon. Never fall back to the web server's installation. */
-export async function getHostSoftwareUpdates(id: string, force = false, compatibility: HostUpdateCompatibility = updateCompatibility(), releasePin?: ApprovedReleasePin, requireTwoPhase = false): Promise<HostUpdateInfo> {
+export async function getHostSoftwareUpdates(id: string, force = false, compatibility: HostUpdateCompatibility = updateCompatibility(), releasePin?: ApprovedReleasePin): Promise<HostUpdateInfo> {
   requireUpdateHost(id);
   if (releasePin) releasePin = validateApprovedReleasePin(releasePin);
   const current = updateCompatibility();
@@ -1622,15 +1619,10 @@ export async function getHostSoftwareUpdates(id: string, force = false, compatib
   }
   const info = { tau: result.tau, operation: result.operation } as unknown as HostUpdateInfo;
   const protocol = info.tau.protocolVersion;
-  if ((!releasePin || info.tau.supportsReleasePin === true) && info.tau.updateAvailable && (protocol === null || protocol < compatibility.min || protocol > compatibility.max)) {
+  if (info.tau.updateAvailable && (protocol === null || protocol < compatibility.min || protocol > compatibility.max)) {
     return { ...info, tau: { ...info.tau, canUpdate: false, canForceUpdate: false, blockedReason: protocol === null
       ? "The target release's link protocol could not be verified. Update is blocked."
       : `Update tau on this server first: this host update uses link protocol v${protocol}; the server supports v${compatibility.min}–v${compatibility.max}.` } };
-  }
-  if (releasePin && (info.tau.supportsReleasePin !== true || requireTwoPhase && info.tau.supportsTwoPhaseUpdate !== true) && info.tau.updateAvailable && info.operation?.state !== "running") {
-    info.tau.canUpdate = false;
-    info.tau.canForceUpdate = false;
-    info.tau.blockedReason ||= "This host cannot enforce approved release pins";
   }
   return info;
 }
@@ -1640,7 +1632,7 @@ export async function updateHostSoftware(id: string, target: HostUpdateTarget, v
   if (options.requireReleasePin && !options.releasePin) throw new HostOpError(400, "invalid_request", "Missing approved release pin");
   if (options.releasePin) options.releasePin = validateApprovedReleasePin(options.releasePin, version);
   if (options.phase !== undefined && (!["prepare", "commit", "cancel"].includes(options.phase) || !options.operationId || !options.releasePin || !options.requireReleasePin)) throw new HostOpError(400, "invalid_request", "Coordinated phases require an operation identity and approved artifacts");
-  const checked = await getHostSoftwareUpdates(id, true, compatibility, options.releasePin, options.phase !== undefined);
+  const checked = await getHostSoftwareUpdates(id, true, compatibility, options.releasePin);
   const matching = options.operationId && checked.operation?.id === options.operationId && checked.operation.target === target && checked.operation.version === version;
   if (!options.phase && !options.releasePin && matching) {
     return { accepted: true, operation: checked.operation! };

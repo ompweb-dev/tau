@@ -36,15 +36,10 @@ export interface HostSoftwareUpdate {
   availableVersion: string | null;
   updateAvailable: boolean;
   canUpdate: boolean;
-  supportsReleasePin?: boolean;
-  /** The daemon can stage and preflight without committing, then accept an operation-bound commit or cancellation. */
-  supportsTwoPhaseUpdate?: boolean;
   /** Every blocker, so a UI can tell forceable ones (see HostUpdateBlocker) from final ones. Empty when `canUpdate`. Absent from a daemon that predates force. */
   blockers?: HostUpdateBlocker[];
   /** An available update is blocked only by forceable blockers: an update request with `force` would be accepted, ending this host's sessions. Absent from a daemon that predates force; never infer it. */
   canForceUpdate?: boolean;
-  /** How a force would be carried out: "native" whenever `canForceUpdate`. */
-  forceMethod?: "native";
   /** The first blocker's message, human-readable. Never infer compatibility or permission from it or from a version number. */
   blockedReason: string | null;
   updateCommand: string;

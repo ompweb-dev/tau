@@ -3,25 +3,25 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { formatReport, LINK_ACK_NOTE, summarize, type SummaryRow } from "./transport-metrics";
+import { formatReport, summarize, type SummaryRow } from "./transport-metrics";
 
 const base = { clientId: "c1", effectiveType: "4g", visible: true, ua: "UA/1" };
 const at = (serverAt: number) => ({ ...base, serverAt });
 const fixture: Record<string, unknown>[] = [
   // sse: total 100, server 30 → transport 70; up = 1020 − (1000 + 10) = 10
-  { ...at(1_000), metric: "action", transport: "sse", type: "prompt", req: "r1", outcome: "ok", attempts: 1, sentAt: 1000, recvAt: 1020, repliedAt: 1050, gotAt: 1100, offset: 10 },
-  { ...at(1_000), metric: "action", transport: "sse", type: "get_state", req: "r2", outcome: "ok", attempts: 2, deduped: true, sentAt: 2000, recvAt: 2020, repliedAt: 2030, gotAt: 2300, offset: 0 },
-  { ...at(1_000), metric: "action", transport: "ws", type: "prompt", req: "r3", outcome: "ok", attempts: 1, sentAt: 1000, recvAt: 1005, repliedAt: 1015, gotAt: 1040, offset: 0 },
+  { ...at(1_000), metric: "action", transport: "sse", type: "prompt", req: "r1", outcome: "ok", sentAt: 1000, recvAt: 1020, repliedAt: 1050, gotAt: 1100, offset: 10 },
+  { ...at(1_000), metric: "action", transport: "sse", type: "get_state", req: "r2", outcome: "ok", sentAt: 2000, recvAt: 2020, repliedAt: 2030, gotAt: 2300, offset: 0 },
+  { ...at(1_000), metric: "action", transport: "ws", type: "prompt", req: "r3", outcome: "ok", sentAt: 1000, recvAt: 1005, repliedAt: 1015, gotAt: 1040, offset: 0 },
   // never answered: no gotAt → no totalMs, still counted in outcomes
-  { ...at(1_000), metric: "action", transport: "ws", type: "prompt", req: "r4", outcome: "lost", attempts: 1, sentAt: 5000 },
+  { ...at(1_000), metric: "action", transport: "ws", type: "prompt", req: "r4", outcome: "lost", sentAt: 5000 },
   // abort behind an upload vs alone
   { ...at(1_000), metric: "action", transport: "ws", type: "abort", req: "r5", outcome: "ok", behindBytes: 8_000_000, sentAt: 0, gotAt: 900, offset: 0 },
   { ...at(1_000), metric: "action", transport: "ws", type: "abort_bash", req: "r6", outcome: "ok", behindBytes: 0, sentAt: 0, gotAt: 50, offset: 0 },
   // event ms = gotAt + offset − at
   { ...at(1_000), metric: "event", transport: "ws", conn: "link", channel: "session", at: 400, gotAt: 500, offset: 20 },
   // reconnect: ms = 900 − 200, fromDropMs = 900 − 100
-  { ...at(1_000), metric: "reconnect", transport: "ws", conn: "link", trigger: "online", dropAt: 100, startAt: 200, firstFrameAt: 900, batch: 3, resumed: true },
-  { ...at(1_000), metric: "reconnect", transport: "ws", conn: "link", trigger: "online", dropAt: 100, startAt: 200, firstFrameAt: 500, batch: 1, resumed: false },
+  { ...at(1_000), metric: "reconnect", transport: "ws", conn: "link", trigger: "online", dropAt: 100, startAt: 200, firstFrameAt: 900, batch: 3 },
+  { ...at(1_000), metric: "reconnect", transport: "ws", conn: "link", trigger: "online", dropAt: 100, startAt: 200, firstFrameAt: 500, batch: 1 },
   // r2 was answered later (its action is above); r9 never was (a POST after the link fell back to SSE)
   { ...at(1_000), metric: "hang", transport: "sse", req: "r2", type: "get_state", via: "http", bytes: 10, waitedMs: 10_000 },
   { ...at(1_000), metric: "hang", transport: "ws", req: "r9", type: "prompt", via: "http", bytes: 10, waitedMs: 10_000 },
@@ -44,7 +44,7 @@ test("summarize derives the action latencies per transport and type", () => {
   assert.equal(row(rows, "action upMs", "sse", "prompt")?.p50, 10);
 });
 
-test("summarize derives event and reconnect times, and counts resumed links apart from resyncs", () => {
+test("summarize derives event and reconnect times", () => {
   const rows = summarize(fixture, { since: 0, until: 5_000 });
   assert.equal(row(rows, "event ms", "ws", "link session")?.p50, 120);
   const reconnect = row(rows, "reconnect ms", "ws", "online/visible")!;
@@ -52,18 +52,14 @@ test("summarize derives event and reconnect times, and counts resumed links apar
   assert.equal(reconnect.max, 700);
   assert.equal(reconnect.meanBatch, 2);
   assert.equal(row(rows, "reconnect fromDropMs", "ws", "online/visible")?.max, 800);
-  assert.deepEqual(["yes", "no"].map((key) => row(rows, "reconnect resumed", "ws", key)?.count), [1, 1]);
-  assert.equal(rows.some((r) => r.section === "reconnect resumed" && r.transport === "sse"), false, "SSE never resumes");
 });
 
-test("summarize counts hangs, answered-later hangs, resends, deduped and outcomes", () => {
+test("summarize counts hangs, answered-later hangs and outcomes", () => {
   const rows = summarize(fixture, {});
   assert.equal(row(rows, "hang", "sse", "total")?.count, 1);
   assert.equal(row(rows, "hang", "sse", "answered later")?.count, 1);
   assert.equal(row(rows, "hang", "ws", "total")?.count, 1);
   assert.equal(row(rows, "hang", "ws", "answered later"), undefined);
-  assert.equal(row(rows, "resend", "sse", "attempts>1")?.count, 1);
-  assert.equal(row(rows, "deduped", "sse", "deduped")?.count, 1);
   assert.equal(row(rows, "outcome", "ws", "lost")?.count, 1);
   assert.equal(row(rows, "outcome", "ws", "ok")?.count, 3);
 });
@@ -133,7 +129,7 @@ test("the report keeps one section order whatever the order of the samples", () 
   assert.deepEqual(summarize([...fixture].reverse(), {}), forward);
   assert.deepEqual(
     [...new Set(forward.filter((r) => r.transport === "ws").map((r) => r.section))],
-    ["action totalMs", "action transportMs", "action upMs", "abort behind upload", "event ms", "reconnect ms", "reconnect fromDropMs", "reconnect resumed", "hang", "outcome"],
+    ["action totalMs", "action transportMs", "action upMs", "abort behind upload", "event ms", "reconnect ms", "reconnect fromDropMs", "hang", "outcome"],
   );
 });
 
@@ -301,11 +297,9 @@ test("the CLI prints the table for a file, reading .1 before the file, and the a
     assert.match(run.stdout.toString(), /sse +action totalMs +all +n=2 +p50=10/);
     // The client row keeps the last user agent it read: the file's, only if .1 was read first.
     assert.match(run.stdout.toString(), /all +client +c null new-agent +n=2/);
-    assert.doesNotMatch(run.stdout.toString(), /round trip/);
     writeFileSync(file, `${JSON.stringify({ metric: "link", dir: "down", host: "mac", session: null, bytes: 200, bytesAhead: 0, ackMs: 10, at: 0, serverAt: 3_000 })}\n`, { flag: "a" });
     const withLink = summary().stdout.toString();
     assert.match(withLink, /link:mac:down +link small ackMs +clear +n=1/);
-    assert.ok(withLink.trimEnd().endsWith(LINK_ACK_NOTE), withLink);
     const bad = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "transport-metrics.ts"), "--file", file, "--since", "soon"]);
     assert.notEqual(bad.exitCode, 0);
   } finally {
