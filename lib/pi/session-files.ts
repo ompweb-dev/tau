@@ -35,7 +35,7 @@ import type {
   SessionHeader,
   SessionTreeNode,
 } from "../types";
-import { getArchivedSessionsDir, getSessionsDir } from "./paths";
+import { getArchivedSessionsDir, getSessionsDir, sessionLocalRoot } from "./paths";
 import { sessionPathKey } from "../paths";
 
 /**
@@ -1119,16 +1119,20 @@ export function archiveSessionFileWithArtifacts(filePath: string, roots: Session
 
 /**
  * Delete a session file and its per-session artifacts directory (the sibling
- * directory named after the file minus ".jsonl", holding subagent transcripts).
+ * directory named after the file minus ".jsonl", holding subagent transcripts),
+ * and, given its id, a local root kept elsewhere (Windows' short fallback).
  */
-export function deleteSessionFileWithArtifacts(filePath: string): void {
+export function deleteSessionFileWithArtifacts(filePath: string, sessionId?: string): void {
   unlinkSync(filePath);
   if (!filePath.endsWith(".jsonl")) return;
   const artifactsDir = filePath.slice(0, -".jsonl".length);
-  try {
-    rmSync(artifactsDir, { recursive: true, force: true });
-  } catch {
-    // The session file itself is already gone; artifact cleanup is best-effort.
+  const local = sessionId ? sessionLocalRoot(filePath, sessionId) : null;
+  for (const dir of local && path.dirname(local) !== artifactsDir ? [artifactsDir, local] : [artifactsDir]) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // The session file itself is already gone; artifact cleanup is best-effort.
+    }
   }
 }
 
