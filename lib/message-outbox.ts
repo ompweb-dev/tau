@@ -108,8 +108,8 @@ function db(): Database {
   const dir = join(getAgentDir(), "tau");
   const path = join(dir, "outbox.db");
   const cached = globalThis.__tauOutboxStore;
-  // A `bun --hot` reload keeps a connection the previous code migrated: reopen when the migration changed.
-  const schema = `${OUTBOX_SCHEMA}${OUTBOX_CHANGE_SCHEMA}${COLUMNS}${RECEIPT_PIN_SCHEMA}`;
+  // A `bun --hot` reload keeps the previous code's connection: reopen when the schema changed.
+  const schema = `${OUTBOX_SCHEMA}${OUTBOX_CHANGE_SCHEMA}${RECEIPT_PIN_SCHEMA}`;
   if (cached?.path === path && cached.schema === schema) return cached.db;
   mkdirSync(dir, { recursive: true });
   // Owner-only before SQLite opens it: it holds message texts. SQLite gives its -wal/-shm files the same mode.

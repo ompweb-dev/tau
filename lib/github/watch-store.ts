@@ -282,7 +282,7 @@ export function advanceCursor(sessionId: string, itemKey: string, registrationId
 
 // ---------------------------------------------------------------- pending updates
 
-type PendingRow = { entry_id: string; message: string; cursor_json: string; final: number; batches_json: string; batch_index: number };
+type PendingRow = { entry_id: string; cursor_json: string; final: number; batches_json: string; batch_index: number };
 
 const toPending = (row: PendingRow): PendingUpdate => ({
   entryId: row.entry_id,
@@ -325,27 +325,11 @@ export function claimPending(
 export function getPending(sessionId: string, itemKey: string, registrationId?: string): PendingUpdate | null {
   const d = db();
   const select = d.prepare<PendingRow, [string, string, string | null, string | null]>(
-    "SELECT entry_id, message, cursor_json, final, batches_json, batch_index FROM pending p WHERE p.session_id = ? AND p.item_key = ? AND (? IS NULL OR EXISTS (SELECT 1 FROM watches w WHERE w.session_id = p.session_id AND w.item_key = p.item_key AND w.registration_id = ?))",
+    "SELECT entry_id, cursor_json, final, batches_json, batch_index FROM pending p WHERE p.session_id = ? AND p.item_key = ? AND (? IS NULL OR EXISTS (SELECT 1 FROM watches w WHERE w.session_id = p.session_id AND w.item_key = p.item_key AND w.registration_id = ?))",
   );
   const registration = registrationId ?? null;
   const row = select.get(sessionId, itemKey, registration, registration);
-  if (!row) return null;
-  if (row.batches_json !== "[]") return toPending(row);
-
-  return transaction(d, () => {
-    const current = select.get(sessionId, itemKey, registration, registration);
-    if (!current) return null;
-    if (current.batches_json !== "[]") return toPending(current);
-    const batchesJson = JSON.stringify([{ entryId: current.entry_id, message: current.message }]);
-    const { changes } = d
-      .prepare("UPDATE pending SET batches_json = ?, batch_index = 0 WHERE session_id = ? AND item_key = ? AND entry_id = ? AND batches_json = '[]'")
-      .run(batchesJson, sessionId, itemKey, current.entry_id);
-    if (!changes) {
-      const refreshed = select.get(sessionId, itemKey, registration, registration);
-      return refreshed ? toPending(refreshed) : null;
-    }
-    return toPending({ ...current, batches_json: batchesJson, batch_index: 0 });
-  });
+  return row ? toPending(row) : null;
 }
 
 /** One SQLite snapshot of every current pending batch that has not yet been acknowledged. */

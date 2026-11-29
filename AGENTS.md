@@ -67,8 +67,9 @@ pi speaks JSON lines on stdin/stdout: commands answered by `{type:"response", id
   `queuedMessages` (from the last `queue_update`), `queuedMessageCount` (pi's `pendingMessageCount`), `isSettled`,
   `supportsClientMessageIds`.
 - Extension UI dialogs (`select`, `confirm`, `input`, `editor`) become tau `ui_request` frames and their answers
-  `extension_ui_response`; `notify` becomes a `notice`. `input` dialogs titled `__tau_host_tool__` / `__tau_ask__`
-  become `host_tool_call` / `ui_request{method:"askDialog"}`.
+  `extension_ui_response`; `notify` becomes a `notice`. `input` dialogs titled `__tau_ask__` become
+  `ui_request{method:"askDialog"}`; the daemon turns those titled `__tau_host_tool__` into `host_tool_call`
+  (`daemon-channels.ts`).
 - The extension talks back through `setWidget("tau", [<json>])` frames: `tau_hello`, `tau_message_identity`,
   `tau_queue`, `tau_reply` (the answer to a `callExtension`), `btw_*`, `tau_auth_event`.
 - tau calls the extension with `prompt` commands `/tau_<name> <json>` (`callExtension`; the daemon recognizes them,

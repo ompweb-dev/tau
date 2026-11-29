@@ -198,6 +198,8 @@ async function evaluateHostUpdate(compatibility: HostUpdateCompatibility, refres
   const disabled = isUpdateDisabled() ? "Updates are disabled by TAU_DISABLE_AUTOUPDATE" : null;
   const npm = targetVersion === undefined ? await checkNpmUpdate(refresh).catch(() => null) : { currentVersion: packageJson.version, availableVersion: targetVersion, updateAvailable: isNewerVersion(targetVersion, packageJson.version) };
   const base: HostSoftwareUpdate = { currentVersion: null, availableVersion: null, updateAvailable: false, canUpdate: false, blockers: [], canForceUpdate: false, blockedReason: null, updateCommand: "" };
+  // shortcut: only the 2026-11-27/29 prerelease servers read these three; drop them once no such server is left.
+  Object.assign(base, { supportsReleasePin: true, supportsTwoPhaseUpdate: true });
   const installMethod = typeof Bun !== "undefined" && Bun.isStandaloneExecutable ? "binary" : detectInstallMethod(installDirectory());
   const tau: HostUpdateInfo["tau"] = { ...base, ...npm, currentVersion: packageJson.version, installMethod, protocolVersion: null, activeSessions: safetyState.sessions(), updateCommand: installMethod === "binary" ? `https://github.com/${releaseRepo()}/releases/latest` : installMethod === "bun" ? "bun add -g @ompweb-dev/tau" : "npm install -g @ompweb-dev/tau" };
   const blockers: HostUpdateBlocker[] = [];
@@ -225,6 +227,7 @@ async function evaluateHostUpdate(compatibility: HostUpdateCompatibility, refres
   tau.blockedReason = blockers[0]?.message ?? null;
   tau.canUpdate = tau.updateAvailable && blockers.length === 0;
   tau.canForceUpdate = tau.updateAvailable && blockers.length > 0 && blockers.every((blocker) => blocker.forceable);
+  if (tau.canForceUpdate) Object.assign(tau, { forceMethod: "native" });
   return { info: { tau, operation }, plan, awaitsServerCutover };
 }
 
