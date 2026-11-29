@@ -195,7 +195,8 @@ export function selectPoolHost(
       || availableMemoryBytes - (pendingStarts + 1) * GiB < 2 * GiB) continue;
     const rank = Math.max(load1 / effectiveCpus, busyFraction + stealFraction, (activeSessions + pendingStarts) / effectiveCpus);
     const known = report.canAuthenticate === true;
-    if (known !== bestKnown ? known : bestId === null || rank < bestRank || (rank === bestRank
+    if (bestKnown && !known) continue;
+    if (known !== bestKnown || bestId === null || rank < bestRank || (rank === bestRank
       && (availableMemoryBytes > bestMemory || (availableMemoryBytes === bestMemory && member.hostId < bestId)))) {
       bestId = member.hostId;
       bestKnown = known;

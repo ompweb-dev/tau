@@ -342,10 +342,14 @@ export function startPooledSession(input: PoolCreateInput, start: Start, authori
     const provider = isRecord(input) && isRecord(input.intent) && typeof input.intent.provider === "string" ? input.intent.provider : null;
     if (!provider || readJournal().starts.some((entry) => entry.creationId === input.creationId)) return reservePooledSession(input, start, authorize, null, undefined);
     const members = loadPools().find((pool) => pool.id === input.poolId)?.members.map((member) => member.hostId) ?? [];
+    // Read each cache entry once: one expiring while other members answer must not turn known into unknown.
+    const known = new Map(members.map((hostId) => [hostId, cachedProviders(hostId)]));
     const reserve = () => reservePooledSession(input, start, authorize, provider,
-      new Map(members.map((hostId) => [hostId, cachedProviders(hostId)?.includes(provider)])));
-    const unknown = members.filter((hostId) => !cachedProviders(hostId));
-    return unknown.length ? Promise.all(unknown.map(fetchProviders)).then(reserve) : reserve();
+      new Map(members.map((hostId) => [hostId, known.get(hostId)?.includes(provider)])));
+    const unknown = members.filter((hostId) => !known.get(hostId));
+    return unknown.length
+      ? Promise.all(unknown.map(async (hostId) => { known.set(hostId, await fetchProviders(hostId) ?? undefined); })).then(reserve)
+      : reserve();
   } catch (error) { return Promise.reject(error); }
 }
 
