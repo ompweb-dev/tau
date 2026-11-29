@@ -334,8 +334,9 @@ export async function requireProviderLogin(host: Host, provider: string | undefi
 
 /** Reserve durably before host work; trusted authorization runs before preparation and never on completed replay.
  * A start that names a provider skips members known not to be logged in to it: members whose logins are not known yet
- * are asked first, and one that still cannot say stays eligible (pi reports a missing login itself, as for
- * `requireProviderLogin`); with all known, the reservation is durable when this returns, as without a provider. */
+ * are asked first, and one that still cannot say stays eligible behind those known to be logged in (pi reports a
+ * missing login itself, as for `requireProviderLogin`); with all known, the reservation is durable when this returns,
+ * as without a provider. */
 export function startPooledSession(input: PoolCreateInput, start: Start, authorize?: (host: Host) => Promise<boolean>): Promise<PoolCreateResult> {
   try {
     const provider = isRecord(input) && isRecord(input.intent) && typeof input.intent.provider === "string" ? input.intent.provider : null;

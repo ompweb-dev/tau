@@ -14,7 +14,7 @@ export interface PoolHostSnapshot {
   /** False for a cluster member that is not on the master's configuration (`isHostConfigCurrent`); it is never chosen. */
   configCurrent: boolean;
   capacity: CapacitySnapshot | null;
-  /** False when the start asks for a provider this member has no login for; it is never chosen. */
+  /** For a start that names a provider: false (no login there) is never chosen, true wins over unknown. */
   canAuthenticate?: boolean;
 }
 
@@ -167,7 +167,8 @@ export function poolManagedProject(pool: HostPool, project: PoolProject): Manage
   };
 }
 
-/** Only explicit, ready members compete; this does not collect or refresh trusted hub snapshots. */
+/** Only explicit, ready members compete; this does not collect or refresh trusted hub snapshots. A member known to be
+ * logged in to the start's provider wins over one whose login is unknown, whatever their load. */
 export function selectPoolHost(
   pool: HostPool,
   snapshots: ReadonlyMap<string, PoolHostSnapshot>,
@@ -176,6 +177,7 @@ export function selectPoolHost(
 ): string | null {
   if (!pool.enabled || !Number.isFinite(now)) return null;
   let bestId: string | null = null;
+  let bestKnown = false;
   let bestRank = Infinity;
   let bestMemory = -1;
   for (const member of pool.members) {
@@ -192,9 +194,11 @@ export function selectPoolHost(
     if (!Number.isSafeInteger(pendingStarts) || pendingStarts < 0
       || availableMemoryBytes - (pendingStarts + 1) * GiB < 2 * GiB) continue;
     const rank = Math.max(load1 / effectiveCpus, busyFraction + stealFraction, (activeSessions + pendingStarts) / effectiveCpus);
-    if (bestId === null || rank < bestRank || (rank === bestRank
+    const known = report.canAuthenticate === true;
+    if (known !== bestKnown ? known : bestId === null || rank < bestRank || (rank === bestRank
       && (availableMemoryBytes > bestMemory || (availableMemoryBytes === bestMemory && member.hostId < bestId)))) {
       bestId = member.hostId;
+      bestKnown = known;
       bestRank = rank;
       bestMemory = availableMemoryBytes;
     }
