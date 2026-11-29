@@ -76,12 +76,13 @@ export function getSessionDirNameForCwd(cwd: string): string {
 
 const WINDOWS_LOCAL_ROOT_MAX_CHARS = 180;
 
-/** A session's local directory (composer uploads land in its `uploads/`). The length is measured on the linked-through
- * path, so every caller (attach, reads, delete) picks the same root whichever spelling of the session file it holds. */
+/** A session's local directory (composer uploads land in its `uploads/`). On Windows it is built from the linked-through
+ * directory, so every caller (attach, reads, delete) gets the same root whichever spelling of the session file it holds,
+ * and one of 180 characters or more becomes `<agent dir>/tau-local/<id>`. */
 export function sessionLocalRoot(sessionFile: string, sessionId: string, platform: NodeJS.Platform = process.platform): string {
-  const name = path.basename(sessionFile, ".jsonl");
-  const candidate = path.resolve(path.dirname(sessionFile), name, "local");
-  if (platform === "win32" && path.join(canonicalize(path.resolve(path.dirname(sessionFile))), name, "local").length >= WINDOWS_LOCAL_ROOT_MAX_CHARS) {
+  const dir = path.resolve(path.dirname(sessionFile));
+  const candidate = path.join(platform === "win32" ? canonicalize(dir) : dir, path.basename(sessionFile, ".jsonl"), "local");
+  if (platform === "win32" && candidate.length >= WINDOWS_LOCAL_ROOT_MAX_CHARS) {
     return path.join(getAgentDir(), "tau-local", sessionId.replace(/[^a-zA-Z0-9_.-]/g, "_"));
   }
   return candidate;
