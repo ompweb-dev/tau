@@ -24,6 +24,7 @@ import * as fsRuntime from "fs";
 import * as path from "path";
 import { StringDecoder } from "string_decoder";
 import { gunzipSync, gzipSync } from "zlib";
+import { isValidSessionId } from "../session-file-references-core";
 import { isRecord } from "../type-guards";
 
 // Keep user-session directory traversal out of Next's static NFT globbing.
@@ -1117,6 +1118,15 @@ export function archiveSessionFileWithArtifacts(filePath: string, roots: Session
   }
 }
 
+/** A real directory, not a link to one: a linked fallback parent would lead the delete out of the agent directory. */
+function isRealDirectory(dir: string): boolean {
+  try {
+    return lstatSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Delete a session file and its per-session artifacts directory (the sibling
  * directory named after the file minus ".jsonl", holding subagent transcripts),
@@ -1126,8 +1136,10 @@ export function deleteSessionFileWithArtifacts(filePath: string, sessionId?: str
   unlinkSync(filePath);
   if (!filePath.endsWith(".jsonl")) return;
   const artifactsDir = filePath.slice(0, -".jsonl".length);
-  const local = sessionId ? sessionLocalRoot(filePath, sessionId) : null;
-  for (const dir of local && path.dirname(local) !== artifactsDir ? [artifactsDir, local] : [artifactsDir]) {
+  // Only a well-formed id names a fallback root: `..` would name the agent directory itself.
+  const local = sessionId && isValidSessionId(sessionId) ? sessionLocalRoot(filePath, sessionId) : null;
+  const elsewhere = local !== null && local !== path.resolve(artifactsDir, "local") && isRealDirectory(path.dirname(local));
+  for (const dir of elsewhere ? [artifactsDir, local] : [artifactsDir]) {
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {

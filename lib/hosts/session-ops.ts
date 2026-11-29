@@ -609,7 +609,7 @@ export const sessionOps: SessionOps = {
       }
     } catch { /* skip if dir unreadable */ }
 
-    deleteSessionFileWithArtifacts(filePath, id);
+    deleteSessionFileWithArtifacts(filePath, deletedSessionId);
     invalidateSessionPathCache(id);
     invalidateSessionCaches(); // deletion drops the file: full flush is correct
     return ok(skippedChildren.length > 0 ? { skippedChildren } : {});
